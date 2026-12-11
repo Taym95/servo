@@ -288,7 +288,7 @@ impl Cache {
     fn match_all_for_request(
         &self,
         cx: &mut CurrentRealm,
-        request: RequestOrUSVString,
+        request: Option<RequestOrUSVString>,
         options: &CacheQueryOptions,
         mode: CacheMatchMode,
     ) -> RootedPromise {
@@ -302,9 +302,12 @@ impl Cache {
             CacheMatchMode::All => promise.reject_error(cx, error),
         };
 
+        // Step 1: Let r be null.
+        // Step 2: If the optional argument request is not omitted, then:
         let request = match request {
+            None => None,
             // Step 2.1: If request is a Request object, then:
-            RequestOrUSVString::Request(request) => {
+            Some(RequestOrUSVString::Request(request)) => {
                 // Step 2.1.1: Set r to request’s request.
                 // Step 2.1.2: If r’s method is not `GET` and options.ignoreMethod is false, return
                 // a promise resolved with an empty array.
@@ -317,16 +320,16 @@ impl Cache {
                     }
                     return promise;
                 }
-                request
+                Some(request)
             },
             // Step 2.2: Else if request is a string, then:
-            input => {
+            Some(input) => {
                 // Step 2.2.1: Set r to the associated request of the result of invoking the initial
                 // value of Request as constructor with request as its argument. If this throws an
                 // exception, return a promise rejected with that exception.
                 match Request::constructor(cx, &settings, None, input, &RequestInit::empty(), None)
                 {
-                    Ok(request) => request,
+                    Ok(request) => Some(request),
                     Err(error) => {
                         reject(cx, error);
                         return promise;
@@ -347,7 +350,7 @@ impl Cache {
             .handle
             .send(CacheOperation::Match {
                 mode,
-                request: Box::new(request.for_cache(cx)),
+                request: request.map(|request| Box::new(request.for_cache(cx))),
                 options: StorageQueryOptions {
                     ignore_method: options.ignoreMethod,
                     ignore_search: options.ignoreSearch,
@@ -450,7 +453,17 @@ impl CacheMethods<crate::DomTypeHolder> for Cache {
         // Step 2.1: Let p be the result of running the algorithm specified in matchAll(request,
         // options) method with request and options.
         // Step 3: Return promise.
-        self.match_all_for_request(cx, request, options, CacheMatchMode::First)
+        self.match_all_for_request(cx, Some(request), options, CacheMatchMode::First)
+    }
+
+    /// <https://w3c.github.io/ServiceWorker/#cache-matchall>
+    fn MatchAll(
+        &self,
+        cx: &mut CurrentRealm,
+        request: Option<RequestOrUSVString>,
+        options: &CacheQueryOptions,
+    ) -> RootedPromise {
+        self.match_all_for_request(cx, request, options, CacheMatchMode::All)
     }
 
     /// <https://w3c.github.io/ServiceWorker/#cache-put>
